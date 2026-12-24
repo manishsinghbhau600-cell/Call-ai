@@ -1,0 +1,6 @@
+{
+  "name": "Call AI",
+  "description": "AI-powered personal call assistant with Android call screening, live transcripts, summaries, and voice personalization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

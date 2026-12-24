@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated Call AI user profile, subscription tier, trial state, and weekly/monthly usage counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owner" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "email": { "type": "string", "description": "Google account email (PII restricted to owner)" },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL" },
+        "onboardingDone": { "type": "boolean", "description": "Whether onboarding screens have been completed" },
+        "planTier": { "type": "string", "enum": ["FREE", "PREMIUM_MONTHLY", "PREMIUM_YEARLY"] },
+        "trialUsed": { "type": "boolean", "description": "Prevents repeated 3-day free trial activation" },
+        "trialActive": { "type": "boolean", "description": "Whether the 3-day trial is currently active" },
+        "trialEndsAtMillis": { "type": "integer", "description": "Epoch millis when trial expires, 0 when inactive" },
+        "callsUsedThisPeriod": { "type": "integer", "description": "AI-handled calls consumed in active allowance period" },
+        "callForwardingNumber": { "type": "string", "description": "Optional SIP/carrier forwarding number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "onboardingDone", "planTier", "trialUsed", "trialActive", "trialEndsAtMillis", "callsUsedThisPeriod", "createdAt", "updatedAt"]
+    },
+    "AssistantConfig": {
+      "title": "AI Call Assistant Configuration",
+      "description": "User preferences for incoming call screening, voice, language, greeting, and custom AI instructions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "assistantEnabled": { "type": "boolean" },
+        "screenUnknownOnly": { "type": "boolean" },
+        "autoTakeoverPrompt": { "type": "boolean" },
+        "selectedVoiceId": { "type": "string" },
+        "selectedLanguageCode": { "type": "string" },
+        "greetingMessage": { "type": "string" },
+        "customInstructions": { "type": "string" },
+        "spamAction": { "type": "string", "enum": ["SILENCE", "REJECT", "ALLOW"] },
+        "unknownAction": { "type": "string", "enum": ["ALLOW", "SILENCE", "REJECT"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "assistantEnabled", "screenUnknownOnly", "autoTakeoverPrompt", "selectedVoiceId", "selectedLanguageCode", "greetingMessage", "customInstructions", "spamAction", "unknownAction", "createdAt", "updatedAt"]
+    },
+    "CallRecord": {
+      "title": "Call Record",
+      "description": "Screened or AI-handled call metadata, summary, extracted info, and follow-up note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerNumber": { "type": "string" },
+        "callStatus": { "type": "string", "enum": ["SCREENED", "AI_HANDLED", "USER_TAKEOVER", "MISSED", "SPAM_BLOCKED"] },
+        "purposeTag": { "type": "string" },
+        "summary": { "type": "string" },
+        "detailedSummary": { "type": "string" },
+        "extractedInfo": { "type": "string" },
+        "followUpNote": { "type": "string" },
+        "importantFlag": { "type": "boolean" },
+        "durationSeconds": { "type": "integer" },
+        "transcriptPreview": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["SCREENING_SERVICE", "LIVE_SESSION", "USER_LOGGED"] },
+        "startedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "callerName", "callerNumber", "callStatus", "purposeTag", "summary", "importantFlag", "durationSeconds", "sourceType", "startedAtMillis", "createdAt", "updatedAt"]
+    },
+    "TranscriptLine": {
+      "title": "Transcript Line",
+      "description": "Single speaker utterance within a call transcript.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "speaker": { "type": "string", "enum": ["CALLER", "AI", "USER"] },
+        "text": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "speaker", "text", "orderIndex", "createdAt"]
+    },
+    "FollowUpReminder": {
+      "title": "Follow-Up Reminder",
+      "description": "Actionable post-call reminder tied to a screened or handled call.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "callId": { "type": "string" },
+        "title": { "type": "string" },
+        "dueLabel": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "callId", "title", "dueLabel", "completed", "createdAt", "updatedAt"]
+    },
+    "PlanConfig": {
+      "title": "Subscription Plan Configuration",
+      "description": "Backend-managed subscription allowances and pricing metadata (read-only for clients).",
+      "type": "object",
+      "properties": {
+        "tier": { "type": "string", "enum": ["FREE", "PREMIUM_MONTHLY", "PREMIUM_YEARLY"] },
+        "callLimit": { "type": "integer" },
+        "maxDurationMinutes": { "type": "integer" },
+        "historyDays": { "type": "integer" },
+        "voiceLimit": { "type": "integer" },
+        "languageLimit": { "type": "integer" },
+        "adsEnabled": { "type": "boolean" },
+        "customInstructionsEnabled": { "type": "boolean" },
+        "fullTranscriptEnabled": { "type": "boolean" },
+        "priceLabel": { "type": "string" }
+      },
+      "required": ["tier", "callLimit", "maxDurationMinutes", "historyDays", "adsEnabled"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and subscription state."
+    },
+    "/users/{userId}/settings/{docId}": {
+      "schema": { "$ref": "#/entities/AssistantConfig" },
+      "description": "Owner-only AI assistant preferences (docId='assistant')."
+    },
+    "/users/{userId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallRecord" },
+      "description": "Owner-only call records and summaries."
+    },
+    "/users/{userId}/calls/{callId}/transcript/{lineId}": {
+      "schema": { "$ref": "#/entities/TranscriptLine" },
+      "description": "Owner-only conversation transcript lines."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/FollowUpReminder" },
+      "description": "Owner-only follow-up reminders."
+    },
+    "/plan_configs/{planId}": {
+      "schema": { "$ref": "#/entities/PlanConfig" },
+      "description": "Backend-managed plan definitions, read-only to signed-in clients."
+    }
+  }
+}

@@ -1,0 +1,225 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestampBound(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 200)) &&
+        (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.onboardingDone is bool &&
+        data.planTier in ['FREE', 'PREMIUM_MONTHLY', 'PREMIUM_YEARLY'] &&
+        data.trialUsed is bool &&
+        data.trialActive is bool &&
+        data.trialEndsAtMillis is int && data.trialEndsAtMillis >= 0 &&
+        data.callsUsedThisPeriod is int && data.callsUsedThisPeriod >= 0 && data.callsUsedThisPeriod <= 10000 &&
+        (!('callForwardingNumber' in data) || data.callForwardingNumber == null || (data.callForwardingNumber is string && data.callForwardingNumber.size() <= 40)) &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidAssistantConfig(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.assistantEnabled is bool &&
+        data.screenUnknownOnly is bool &&
+        data.autoTakeoverPrompt is bool &&
+        data.selectedVoiceId is string && data.selectedVoiceId.size() >= 1 && data.selectedVoiceId.size() <= 64 &&
+        data.selectedLanguageCode is string && data.selectedLanguageCode.size() >= 2 && data.selectedLanguageCode.size() <= 16 &&
+        data.greetingMessage is string && data.greetingMessage.size() >= 1 && data.greetingMessage.size() <= 500 &&
+        data.customInstructions is string && data.customInstructions.size() <= 2000 &&
+        data.spamAction in ['SILENCE', 'REJECT', 'ALLOW'] &&
+        data.unknownAction in ['ALLOW', 'SILENCE', 'REJECT'] &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidCallRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 120 &&
+        data.callerNumber is string && data.callerNumber.size() >= 1 && data.callerNumber.size() <= 40 &&
+        data.callStatus in ['SCREENED', 'AI_HANDLED', 'USER_TAKEOVER', 'MISSED', 'SPAM_BLOCKED'] &&
+        data.purposeTag is string && data.purposeTag.size() >= 1 && data.purposeTag.size() <= 80 &&
+        data.summary is string && data.summary.size() <= 1000 &&
+        (!('detailedSummary' in data) || data.detailedSummary == null || (data.detailedSummary is string && data.detailedSummary.size() <= 4000)) &&
+        (!('extractedInfo' in data) || data.extractedInfo == null || (data.extractedInfo is string && data.extractedInfo.size() <= 2000)) &&
+        (!('followUpNote' in data) || data.followUpNote == null || (data.followUpNote is string && data.followUpNote.size() <= 2000)) &&
+        data.importantFlag is bool &&
+        data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 14400 &&
+        (!('transcriptPreview' in data) || data.transcriptPreview == null || (data.transcriptPreview is string && data.transcriptPreview.size() <= 600)) &&
+        data.sourceType in ['SCREENING_SERVICE', 'LIVE_SESSION', 'USER_LOGGED'] &&
+        data.startedAtMillis is int && data.startedAtMillis >= 0 &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidTranscriptLine(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.speaker in ['CALLER', 'AI', 'USER'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 5000 &&
+        isValidTimestampBound(data.createdAt);
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.callId is string && data.callId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.dueLabel is string && data.dueLabel.size() >= 1 && data.dueLabel.size() <= 60 &&
+        data.completed is bool &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    // Backend-managed subscription plan configs: readable by signed-in clients, never writable by clients
+    match /plan_configs/{planId} {
+      allow get, list: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Owner-isolated user profiles
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'onboardingDone', 'planTier', 'trialUsed', 'trialActive', 'trialEndsAtMillis', 'callsUsedThisPeriod', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'onboardingDone', 'planTier', 'trialUsed', 'trialActive', 'trialEndsAtMillis', 'callsUsedThisPeriod', 'callForwardingNumber', 'createdAt', 'updatedAt']) &&
+        incoming().planTier == 'FREE' &&
+        incoming().trialUsed == false &&
+        incoming().trialActive == false &&
+        incoming().trialEndsAtMillis == 0 &&
+        incoming().callsUsedThisPeriod == 0 &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Update profile / onboarding / forwarding settings
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'onboardingDone', 'callForwardingNumber', 'updatedAt']) ||
+          // Action 2: Increment usage counter
+          (incoming().diff(existing()).affectedKeys().hasOnly(['callsUsedThisPeriod', 'updatedAt']) &&
+           incoming().callsUsedThisPeriod >= existing().callsUsedThisPeriod) ||
+          // Action 3: Start eligible first-time 3-day trial (cannot reactivate if trialUsed was already true)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['planTier', 'trialUsed', 'trialActive', 'trialEndsAtMillis', 'updatedAt']) &&
+           existing().trialUsed == false &&
+           incoming().trialUsed == true &&
+           incoming().trialActive == true &&
+           incoming().planTier in ['PREMIUM_MONTHLY', 'PREMIUM_YEARLY']) ||
+          // Action 4: Cancel / revert subscription state back to FREE (never grants paid plan without backend verification)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['planTier', 'trialActive', 'trialEndsAtMillis', 'updatedAt']) &&
+           incoming().planTier == 'FREE' &&
+           incoming().trialActive == false)
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /settings/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(docId) &&
+          incoming().keys().hasAll(['userId', 'assistantEnabled', 'screenUnknownOnly', 'autoTakeoverPrompt', 'selectedVoiceId', 'selectedLanguageCode', 'greetingMessage', 'customInstructions', 'spamAction', 'unknownAction', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'assistantEnabled', 'screenUnknownOnly', 'autoTakeoverPrompt', 'selectedVoiceId', 'selectedLanguageCode', 'greetingMessage', 'customInstructions', 'spamAction', 'unknownAction', 'createdAt', 'updatedAt']) &&
+          isValidAssistantConfig(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(docId) &&
+          isValidAssistantConfig(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['assistantEnabled', 'screenUnknownOnly', 'autoTakeoverPrompt', 'selectedVoiceId', 'selectedLanguageCode', 'greetingMessage', 'customInstructions', 'spamAction', 'unknownAction', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      match /calls/{callId} {
+        allow get: if isOwner(userId) && isValidId(callId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(callId) &&
+          incoming().keys().hasAll(['userId', 'callerName', 'callerNumber', 'callStatus', 'purposeTag', 'summary', 'importantFlag', 'durationSeconds', 'sourceType', 'startedAtMillis', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'callerName', 'callerNumber', 'callStatus', 'purposeTag', 'summary', 'detailedSummary', 'extractedInfo', 'followUpNote', 'importantFlag', 'durationSeconds', 'transcriptPreview', 'sourceType', 'startedAtMillis', 'createdAt', 'updatedAt']) &&
+          isValidCallRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(callId) &&
+          isValidCallRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['callerName', 'callStatus', 'purposeTag', 'summary', 'detailedSummary', 'extractedInfo', 'followUpNote', 'importantFlag', 'durationSeconds', 'transcriptPreview', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(callId);
+
+        match /transcript/{lineId} {
+          allow get: if isOwner(userId) && isValidId(callId) && isValidId(lineId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(callId) &&
+            isValidId(lineId) &&
+            incoming().keys().hasAll(['userId', 'speaker', 'text', 'orderIndex', 'createdAt']) &&
+            incoming().keys().hasOnly(['userId', 'speaker', 'text', 'orderIndex', 'createdAt']) &&
+            isValidTranscriptLine(incoming(), userId);
+
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(callId) && isValidId(lineId);
+        }
+      }
+
+      match /reminders/{reminderId} {
+        allow get: if isOwner(userId) && isValidId(reminderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(reminderId) &&
+          incoming().keys().hasAll(['userId', 'callId', 'title', 'dueLabel', 'completed', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'callId', 'title', 'dueLabel', 'completed', 'createdAt', 'updatedAt']) &&
+          isValidReminder(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(reminderId) &&
+          isValidReminder(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueLabel', 'completed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(reminderId);
+      }
+    }
+  }
+}
